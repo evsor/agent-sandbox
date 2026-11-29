@@ -12,10 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
+	"github.com/superradcompany/microsandbox/sdk/go/local"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -206,7 +208,7 @@ func (a *app) declareKnown(ctx context.Context) error {
 		return nil
 	}
 
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if msb.IsKind(err, msb.ErrSandboxNotFound) {
 		return nil
 	}
@@ -215,7 +217,10 @@ func (a *app) declareKnown(ctx context.Context) error {
 		return err
 	}
 
-	live, err := liveSecrets(h)
+	live, err := liveSecrets(ctx, sb)
+
+	release(ctx, sb)
+
 	if err != nil {
 		// Not fatal: verify must still run, to fail its live policy check and stop the sandbox.
 		slog.Warn("reading the live secret names", "err", err)
@@ -262,8 +267,41 @@ func (a *app) useSpecName(s *spec) {
 	}
 }
 
+// The SDK's native library for linux/amd64: the release asset and its sha256 from the release's checksums.sha256. Bump with the SDK.
+const (
+	nativeURL    = "https://github.com/superradcompany/microsandbox/releases/download/v0.8.3/microsandbox-go-local-x86_64-unknown-linux-gnu.so"
+	nativeSHA256 = "e95da4b1dbff5bcd7416d6fd2567cd2a832d1dc5e2a3f9ad317453c7d74e25eb"
+)
+
+// loadNative loads the SDK's native library from its cache, installing the pinned one first if it's missing or fails its receipt check.
+func loadNative(ctx context.Context) error {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return fmt.Errorf("sbx runs only on linux/amd64, not %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+
+	if _, err := local.Load(""); err == nil {
+		return nil
+	}
+
+	slog.Info("downloading the microsandbox native library, once", "url", nativeURL)
+
+	if _, err := msb.InstallNativeProvider(ctx, msb.NativeInstallOptions{Kind: msb.ContextLocal, Source: nativeURL, SHA256: nativeSHA256}); err != nil {
+		return fmt.Errorf("installing the microsandbox native library: %w", err)
+	}
+
+	if _, err := local.Load(""); err != nil {
+		return fmt.Errorf("loading the microsandbox native library: %w", err)
+	}
+
+	return nil
+}
+
 // Check msb's runtime and version compatibility with the SDK.
 func checkRuntime(ctx context.Context) error {
+	if err := loadNative(ctx); err != nil {
+		return err
+	}
+
 	if os.Getenv("MSB_PATH") == "" {
 		path, err := exec.LookPath("msb")
 		if err != nil {

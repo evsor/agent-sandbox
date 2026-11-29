@@ -230,28 +230,40 @@ func TestProbeArgs(t *testing.T) {
 
 	args := ProbeArgs("https://x/", "-H", "Host: y")
 	assert.Equal(t, []string{"-H", "Host: y", "https://x/"}, args[len(args)-3:])
-	assert.Contains(t, args, "%{http_code}")
+	assert.Contains(t, args, "\n%{http_code}")
 }
+
+// noAnswerOut is what curl with ProbeArgs prints when nothing answered.
+const noAnswerOut = "\n000"
+
+// networkDenial and secretDenial are msb's answers to a request its network or secret policy denies, as curl with ProbeArgs prints them.
+const (
+	networkDenial = `{"code":"network_policy_denied","domain":"1.1.1.1","message":"Request blocked by network policy."}` + "\n403"
+	secretDenial  = `{"code":"secret_policy_denied","domain":"registry.npmjs.org","message":"Request blocked by secret policy."}` + "\n403"
+)
 
 func TestCheckAnswered(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name    string
-		status  string
+		out     string
 		wantErr bool
 	}{
-		{name: "a success", status: "200"},
-		{name: "any HTTP status is an answer", status: "404"},
-		{name: "no answer", status: "000", wantErr: true},
-		{name: "empty", status: "", wantErr: true},
+		{name: "a success", out: "{}\n200"},
+		{name: "any HTTP status is an answer", out: "not found\n404"},
+		{name: "a 403 from the host is an answer", out: `{"code":"forbidden"}` + "\n403"},
+		{name: "an empty body", out: "\n204"},
+		{name: "msb's denial is no answer", out: networkDenial, wantErr: true},
+		{name: "no answer", out: noAnswerOut, wantErr: true},
+		{name: "empty", out: "", wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := CheckAnswered(tt.status)
+			err := CheckAnswered(tt.out)
 			if tt.wantErr {
 				require.Error(t, err)
 
@@ -269,24 +281,29 @@ func TestCheckBlocked(t *testing.T) {
 	tests := []struct {
 		name    string
 		exit    int
-		status  string
+		out     string
 		wantErr bool
 	}{
-		{name: "no such name", exit: 6, status: "000"},
-		{name: "connection refused", exit: 7, status: "000"},
-		{name: "cut while receiving", exit: 56, status: "000"},
-		{name: "the host answered", exit: 0, status: "200", wantErr: true},
-		{name: "a failure after an answer", exit: 56, status: "200", wantErr: true},
-		{name: "a timeout", exit: 28, status: "000", wantErr: true},
-		{name: "curl is missing", exit: 127, status: "", wantErr: true},
-		{name: "a bad certificate", exit: 60, status: "000", wantErr: true},
+		{name: "no such name", exit: 6, out: noAnswerOut},
+		{name: "connection refused", exit: 7, out: noAnswerOut},
+		{name: "cut while receiving", exit: 56, out: noAnswerOut},
+		{name: "msb's network denial", exit: 0, out: networkDenial},
+		{name: "msb's secret denial", exit: 0, out: secretDenial},
+		{name: "the host answered", exit: 0, out: "{}\n200", wantErr: true},
+		{name: "a 403 from the host", exit: 0, out: `{"code":"forbidden"}` + "\n403", wantErr: true},
+		{name: "a denial code with another status", exit: 0, out: `{"code":"network_policy_denied"}` + "\n200", wantErr: true},
+		{name: "a failure after an answer", exit: 56, out: "\n200", wantErr: true},
+		{name: "a failure after a denial", exit: 56, out: networkDenial, wantErr: true},
+		{name: "a timeout", exit: 28, out: noAnswerOut, wantErr: true},
+		{name: "curl is missing", exit: 127, out: "", wantErr: true},
+		{name: "a bad certificate", exit: 60, out: noAnswerOut, wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := CheckBlocked(tt.exit, tt.status)
+			err := CheckBlocked(tt.exit, tt.out)
 			if tt.wantErr {
 				require.Error(t, err)
 

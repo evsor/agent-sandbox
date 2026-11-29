@@ -4,10 +4,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	"github.com/spf13/cobra"
 
@@ -26,7 +25,7 @@ func (a *app) status(ctx context.Context) error {
 		return nil
 	}
 
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if msb.IsKind(err, msb.ErrSandboxNotFound) {
 		fmt.Fprintf(a.out, "sandbox  %s: not created (run sbx init)\n", a.name)
 
@@ -37,27 +36,28 @@ func (a *app) status(ctx context.Context) error {
 		return err
 	}
 
-	live, err := liveSpec(ctx, h)
+	defer release(ctx, sb)
+
+	live, err := liveSpec(ctx, sb)
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprintf(a.out, "sandbox  %s: %s\nimage    %s\n", a.name, h.Status(), live.Image)
+	st, err := sandboxStatus(ctx, sb)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(a.out, "sandbox  %s: %s\nimage    %s\n", a.name, st, live.Image)
 
 	if err := a.pendingRebuild(); err != nil {
 		return err
 	}
 
-	sb, _, err := a.runningSandbox(ctx)
-	if errors.Is(err, errNotRunning) {
+	// An exec into a stopped sandbox would start it.
+	if st != msb.SandboxStatusRunning {
 		return nil
 	}
-
-	if err != nil {
-		return err
-	}
-
-	defer release(ctx, sb)
 
 	for _, mount := range live.Mounts {
 		if err := a.volumeUsage(ctx, sb, mount); err != nil {

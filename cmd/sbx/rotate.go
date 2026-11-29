@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"slices"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	"github.com/spf13/cobra"
 
@@ -21,12 +21,14 @@ func newRotateCmd(a *app) *cobra.Command {
 }
 
 func (a *app) rotate(ctx context.Context) error {
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if err != nil {
 		return err
 	}
 
-	before, err := liveSecrets(h)
+	defer release(ctx, sb)
+
+	before, err := liveSecrets(ctx, sb)
 	if err != nil {
 		return err
 	}
@@ -52,7 +54,7 @@ func (a *app) rotate(ctx context.Context) error {
 		opts.Secrets[name] = msb.SecretModifySpec{Value: value}
 	}
 
-	if err := a.confirmRestart(ctx, h, opts); err != nil {
+	if err := a.confirmRestart(ctx, sb, opts); err != nil {
 		return err
 	}
 
@@ -61,7 +63,7 @@ func (a *app) rotate(ctx context.Context) error {
 		return err
 	}
 
-	plan, err := h.Modify(ctx, opts)
+	plan, err := sb.Modify(ctx, opts)
 
 	unlock()
 
@@ -74,12 +76,7 @@ func (a *app) rotate(ctx context.Context) error {
 	}
 
 	// The SDK can't set header_fields or passthrough hosts on a modify, so check that the rotation kept the secret bindings.
-	h, err = h.Refresh(ctx)
-	if err != nil {
-		return fmt.Errorf("re-reading sandbox %s: %w", a.name, err)
-	}
-
-	after, err := liveSecrets(h)
+	after, err := liveSecrets(ctx, sb)
 	if err != nil {
 		return err
 	}
@@ -88,10 +85,10 @@ func (a *app) rotate(ctx context.Context) error {
 }
 
 // confirmRestart dry-runs the change and asks about background sessions only if it needs a restart.
-func (a *app) confirmRestart(ctx context.Context, h *msb.SandboxHandle, opts msb.ModifyOptions) error {
+func (a *app) confirmRestart(ctx context.Context, sb *msb.Sandbox, opts msb.ModifyOptions) error {
 	opts.DryRun = true
 
-	plan, err := h.Modify(ctx, opts)
+	plan, err := sb.Modify(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("planning the rotation: %w", err)
 	}
@@ -101,7 +98,7 @@ func (a *app) confirmRestart(ctx context.Context, h *msb.SandboxHandle, opts msb
 	}
 
 	for _, c := range plan.Changes {
-		if c.Disposition != "live" {
+		if c.Disposition != msb.ModificationDispositionLive {
 			return a.confirmSessions(ctx, "Restarting the sandbox", false)
 		}
 	}

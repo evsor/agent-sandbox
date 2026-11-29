@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	"github.com/spf13/cobra"
 )
@@ -16,18 +16,25 @@ func newStopCmd(a *app) *cobra.Command {
 }
 
 func (a *app) stop(ctx context.Context) error {
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if err != nil {
 		return err
 	}
 
-	if h.Status() == msb.SandboxStatusStopped {
+	defer release(ctx, sb)
+
+	st, err := sandboxStatus(ctx, sb)
+	if err != nil {
+		return err
+	}
+
+	if st == msb.SandboxStatusStopped {
 		fmt.Fprintf(a.out, "%s is already stopped\n", a.name)
 
 		return nil
 	}
 
-	if err := h.Stop(ctx); err != nil {
+	if err := sb.Stop(ctx); err != nil {
 		return fmt.Errorf("stopping %s: %w", a.name, err)
 	}
 

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	"github.com/spf13/cobra"
 
@@ -42,15 +42,15 @@ func newVerifyCmd(a *app) *cobra.Command {
 }
 
 func (a *app) verify(ctx context.Context) error {
-	sb, h, err := a.runningSandbox(ctx)
+	sb, err := a.runningSandbox(ctx)
 	if err != nil {
 		return err
 	}
 
-	checks := a.checks(ctx, sb, h)
-	failed, boundary := a.runChecks(checks)
+	defer release(ctx, sb)
 
-	release(ctx, sb)
+	checks := a.checks(ctx, sb)
+	failed, boundary := a.runChecks(checks)
 
 	// A check cut short by Ctrl-C proves nothing, so it stops nothing.
 	if err := ctx.Err(); err != nil {
@@ -58,7 +58,7 @@ func (a *app) verify(ctx context.Context) error {
 	}
 
 	if boundary {
-		if err := h.Stop(ctx); err != nil {
+		if err := sb.Stop(ctx); err != nil {
 			return fmt.Errorf("%w: a boundary check failed, but stopping %s failed too: %w", errVerify, a.name, err)
 		}
 
@@ -73,8 +73,8 @@ func (a *app) verify(ctx context.Context) error {
 }
 
 // checks builds the table. A live config that can't be read fails the live policy check, which can still stop the sandbox.
-func (a *app) checks(ctx context.Context, sb *msb.Sandbox, h *msb.SandboxHandle) []check {
-	live, liveErr := liveSpec(ctx, h)
+func (a *app) checks(ctx context.Context, sb *msb.Sandbox) []check {
+	live, liveErr := liveSpec(ctx, sb)
 
 	// checkOutput runs one argv command as node, which must exit 0, and passes its output to validate.
 	checkOutput := func(validate func(string) error, cmd string, args ...string) func() error {

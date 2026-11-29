@@ -9,7 +9,13 @@ import (
 	"strings"
 )
 
-// liveConfig is the part of SandboxHandle.ConfigJSON().
+// liveInspection is Sandbox.ConfigJSON(): the stored spec, and the fields msb couldn't report.
+type liveInspection struct {
+	Spec        liveConfig `json:"spec"`
+	Unavailable []string   `json:"unavailable"`
+}
+
+// liveConfig is the part of the stored spec that the check reads.
 type liveConfig struct {
 	Image struct {
 		Oci struct {
@@ -86,11 +92,17 @@ func FromConfigJSON(raw []byte, volumeKind func(name string) (string, error)) (S
 		return Spec{}, fmt.Errorf("parsing the live config: %w", err)
 	}
 
-	var live liveConfig
-	if err := json.Unmarshal(raw, &live); err != nil {
+	var inspection liveInspection
+	if err := json.Unmarshal(raw, &inspection); err != nil {
 		return Spec{}, fmt.Errorf("reading the live config: %w", err)
 	}
 
+	// A field msb couldn't report would read as empty and could pass the check.
+	if len(inspection.Unavailable) > 0 {
+		return Spec{}, fmt.Errorf("the live config lacks %v", inspection.Unavailable)
+	}
+
+	live := inspection.Spec
 	network := live.Network
 	spec := Spec{
 		User:           live.Runtime.User,

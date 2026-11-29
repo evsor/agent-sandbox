@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	"github.com/spf13/cobra"
 
@@ -285,7 +285,15 @@ func sbxPath() (string, error) {
 // ensureSandbox creates the sandbox if it doesn't exist, or starts it if it's stopped, then gives node the mount roots. It reports
 // whether it created the sandbox.
 func (a *app) ensureSandbox(ctx context.Context, s *spec, tag string, secrets map[string]string) (bool, error) {
-	h, err := a.handle(ctx)
+	var st msb.SandboxStatus
+
+	sb, err := a.handle(ctx)
+	if err == nil {
+		st, err = sandboxStatus(ctx, sb)
+
+		release(ctx, sb)
+	}
+
 	created, started := false, false
 
 	switch {
@@ -303,7 +311,7 @@ func (a *app) ensureSandbox(ctx context.Context, s *spec, tag string, secrets ma
 		a.report("made", "sandbox "+a.name)
 	case err != nil:
 		return false, err
-	case h.Status() == msb.SandboxStatusRunning:
+	case st == msb.SandboxStatusRunning:
 		a.report("ok", "sandbox "+a.name+" is running")
 	default:
 		started = true
