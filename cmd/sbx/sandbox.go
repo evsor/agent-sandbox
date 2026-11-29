@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	msb "github.com/superradcompany/microsandbox/sdk/go"
+	msb "github.com/superradcompany/microsandbox/sdk/go/core"
 
 	agent "github.com/evsor/agent-sandbox/internal/agent/claude"
 	"github.com/evsor/agent-sandbox/internal/config"
@@ -203,7 +203,7 @@ func (a *app) createSandbox(ctx context.Context, s *spec, image string, secrets 
 	for _, v := range cfg.Volumes {
 		mounts[v.Target] = msb.Mount.NamedWith(v.Name,
 			msb.MountOptions{Nosuid: v.Nosuid, Nodev: v.Nodev},
-			msb.NamedVolumeOptions{Mode: "ensure-exists", Kind: v.Kind, SizeMiB: v.SizeMiB})
+			msb.NamedVolumeOptions{Mode: msb.NamedVolumeEnsureExists, Kind: msb.VolumeKind(v.Kind), SizeMiB: v.SizeMiB})
 	}
 
 	network := &msb.NetworkConfig{
@@ -278,23 +278,33 @@ func (a *app) createSandbox(ctx context.Context, s *spec, image string, secrets 
 	return nil
 }
 
-// handle finds the sandbox. msb.IsKind still recognizes the error it returns.
-func (a *app) handle(ctx context.Context) (*msb.SandboxHandle, error) {
+// handle finds the sandbox without starting it. Release it when done. msb.IsKind still recognizes the error it returns.
+func (a *app) handle(ctx context.Context) (*msb.Sandbox, error) {
 	if a.name == "" {
 		return nil, errNoSandbox
 	}
 
-	h, err := msb.GetSandbox(ctx, a.name)
+	sb, err := msb.GetSandbox(ctx, a.name)
 	if err != nil {
 		return nil, fmt.Errorf("finding sandbox %s: %w", a.name, err)
 	}
 
-	return h, nil
+	return sb, nil
+}
+
+// sandboxStatus reads the sandbox's current state.
+func sandboxStatus(ctx context.Context, sb *msb.Sandbox) (msb.SandboxStatus, error) {
+	st, err := sb.Status(ctx)
+	if err != nil {
+		return "", fmt.Errorf("reading the status of %s: %w", sb.Name(), err)
+	}
+
+	return st, nil
 }
 
 // stopRunning stops the sandbox if it exists and is running, and waits until it has stopped.
 func (a *app) stopRunning(ctx context.Context) error {
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if msb.IsKind(err, msb.ErrSandboxNotFound) {
 		return nil
 	}
@@ -303,18 +313,21 @@ func (a *app) stopRunning(ctx context.Context) error {
 		return err
 	}
 
-	if h.Status() != msb.SandboxStatusRunning {
-		return nil
+	defer release(ctx, sb)
+
+	st, err := sandboxStatus(ctx, sb)
+	if err != nil || st != msb.SandboxStatusRunning {
+		return err
 	}
 
-	if err := h.Stop(ctx); err != nil {
+	if err := sb.Stop(ctx); err != nil {
 		return fmt.Errorf("stopping %s: %w", a.name, err)
 	}
 
 	return nil
 }
 
-// startSandbox connects to the sandbox, starting it if needed.
+// startSandbox returns the sandbox, starting it detached only if it isn't running.
 func (a *app) startSandbox(ctx context.Context) (*msb.Sandbox, error) {
 	unlock, err := a.lock()
 	if err != nil {
@@ -322,12 +335,26 @@ func (a *app) startSandbox(ctx context.Context) (*msb.Sandbox, error) {
 	}
 	defer unlock()
 
-	h, err := a.handle(ctx)
+	sb, err := a.handle(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	sb, err := h.ConnectOrStart(ctx, msb.WithConnectOrStartDetached())
+	st, err := sandboxStatus(ctx, sb)
+	if err != nil {
+		release(ctx, sb)
+
+		return nil, err
+	}
+
+	if st == msb.SandboxStatusRunning {
+		return sb, nil
+	}
+
+	release(ctx, sb)
+
+	// It fails on a running sandbox, so only now.
+	sb, err = msb.StartSandboxDetached(ctx, a.name)
 	if err != nil {
 		return nil, fmt.Errorf("starting sandbox %s: %w", a.name, err)
 	}
@@ -335,29 +362,35 @@ func (a *app) startSandbox(ctx context.Context) (*msb.Sandbox, error) {
 	return sb, nil
 }
 
-// runningSandbox connects to the sandbox only if it is running: an exec into a stopped one would start it, then stop it again on exit.
-func (a *app) runningSandbox(ctx context.Context) (*msb.Sandbox, *msb.SandboxHandle, error) {
-	h, err := a.handle(ctx)
+// runningSandbox returns the sandbox only if it is running: guest commands must never start it.
+func (a *app) runningSandbox(ctx context.Context) (*msb.Sandbox, error) {
+	sb, err := a.handle(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	if h.Status() != msb.SandboxStatusRunning {
-		return nil, nil, fmt.Errorf("%w: %s is %s", errNotRunning, a.name, h.Status())
+	st, err := sandboxStatus(ctx, sb)
+	if err == nil && st != msb.SandboxStatusRunning {
+		err = fmt.Errorf("%w: %s is %s", errNotRunning, a.name, st)
 	}
 
-	sb, err := h.Connect(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("connecting to sandbox %s: %w", a.name, err)
+		release(ctx, sb)
+
+		return nil, err
 	}
 
-	return sb, h, nil
+	return sb, nil
 }
 
-// release detaches from the sandbox, leaving it running.
+// release detaches from the sandbox, so it keeps running even if this handle started it, then frees the handle.
 func release(ctx context.Context, sb *msb.Sandbox) {
 	if err := sb.Detach(context.WithoutCancel(ctx)); err != nil {
-		slog.Warn("releasing the sandbox handle", "err", err)
+		slog.Warn("detaching from the sandbox", "err", err)
+	}
+
+	if err := sb.Close(); err != nil {
+		slog.Warn("closing the sandbox handle", "err", err)
 	}
 }
 
@@ -432,8 +465,13 @@ func chownMounts(ctx context.Context, sb *msb.Sandbox, targets []string) ([]stri
 }
 
 // liveSpec reads the sandbox's live config.
-func liveSpec(ctx context.Context, h *msb.SandboxHandle) (policy.Spec, error) {
-	return policy.FromConfigJSON([]byte(h.ConfigJSON()), func(name string) (string, error) {
+func liveSpec(ctx context.Context, sb *msb.Sandbox) (policy.Spec, error) {
+	raw, err := sb.ConfigJSON(ctx)
+	if err != nil {
+		return policy.Spec{}, fmt.Errorf("fetching the live config: %w", err)
+	}
+
+	return policy.FromConfigJSON([]byte(raw), func(name string) (string, error) {
 		v, err := msb.GetVolume(ctx, name)
 		if err != nil {
 			return "", fmt.Errorf("finding the volume: %w", err)
@@ -444,8 +482,13 @@ func liveSpec(ctx context.Context, h *msb.SandboxHandle) (policy.Spec, error) {
 }
 
 // liveSecrets reads the secret declarations from the sandbox's live config, without their values.
-func liveSecrets(h *msb.SandboxHandle) ([]policy.Secret, error) {
-	live, err := policy.FromConfigJSON([]byte(h.ConfigJSON()), nil)
+func liveSecrets(ctx context.Context, sb *msb.Sandbox) ([]policy.Secret, error) {
+	raw, err := sb.ConfigJSON(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("fetching the live config: %w", err)
+	}
+
+	live, err := policy.FromConfigJSON([]byte(raw), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -467,7 +510,7 @@ func backgroundSessions(ctx context.Context, sb *msb.Sandbox) ([]agent.Session, 
 func (a *app) confirmSessions(ctx context.Context, action string, changed bool) error {
 	var sessions []agent.Session
 
-	sb, _, err := a.runningSandbox(ctx)
+	sb, err := a.runningSandbox(ctx)
 
 	switch {
 	case errors.Is(err, errNotRunning) || msb.IsKind(err, msb.ErrSandboxNotFound):

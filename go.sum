@@ -37,8 +37,10 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/subosito/gotenv v1.6.0 h1:9NlTDc1FTs4qu0DDq7AEtTPNw6SVm7uBMsUCUjABIf8=
 github.com/subosito/gotenv v1.6.0/go.mod h1:Dk4QP5c2W3ibzajGcXpNraDfq2IrhjMIvMSWPKKo0FU=
-github.com/superradcompany/microsandbox/sdk/go v0.7.8 h1:o2CSZvS1iHgvlfkKes6bO7fk3Y5ERD7nbq+C2iIAe4s=
-github.com/superradcompany/microsandbox/sdk/go v0.7.8/go.mod h1:p7Tm/p9zkO7sHO3N8A1fiTVeLB2w/fQoKdYlpN/5neA=
+github.com/superradcompany/microsandbox/sdk/go/core v0.8.3 h1:JiC7jSL6A8Jm/ER/+eScwmX8edS/QKE+bER/Soo5Bs0=
+github.com/superradcompany/microsandbox/sdk/go/core v0.8.3/go.mod h1:UqeGW1GYxxMR/M2b+R+C54jkloA5/JiV6A8PPMUcuE4=
+github.com/superradcompany/microsandbox/sdk/go/local v0.8.3 h1:g1A/D8rIF05Y94XAYvEWb1av/Yppdi3xdDdt0Bs7wMQ=
+github.com/superradcompany/microsandbox/sdk/go/local v0.8.3/go.mod h1:t4q3/heyZ+OeWeDVnEDlsMgKedtWkEXT9KSwgFDwS08=
 go.yaml.in/yaml/v3 v3.0.4/go.mod h1:DhzuOOF2ATzADvBadXxruRBLzYTpT36CKvDb3+aBEFg=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
 go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=

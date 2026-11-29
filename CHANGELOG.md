@@ -2,6 +2,18 @@
 
 This file lists the notable changes to this project. It uses the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- On its first run, `sbx` downloads msb's native library for linux/amd64 (about 43 MB) into `~/.cache/microsandbox/ffi/`, checked against the sha256 pinned in `sbx`.
+
+### Changed
+
+- **Existing users:** install msb 0.8.3 together with this release, then run `sbx rebuild`. If msb refuses `~/.microsandbox` because other accounts could write to it, run `chmod 700 ~/.microsandbox` first. If msb asks for it, run `msb doctor --sandbox <name>` and `msb self repair --sandbox <name>` before the rebuild. Afterwards you can remove `~/.microsandbox/lib/v0.7.8`.
+- `sbx` requires msb 0.8.3 and refuses any other version.
+- The release binary is about 13 MB instead of 46 MB: it no longer embeds msb's native library.
+
 ## [0.4.0] - 2026-11-25
 
 ### Added

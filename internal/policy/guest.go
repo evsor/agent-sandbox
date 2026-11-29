@@ -4,6 +4,7 @@ package policy
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -27,6 +28,9 @@ const getentNotFound = 2
 // blockedExits are curl's exit statuses when the network refuses at once: no such name, connection refused, cut while receiving. A timeout
 // isn't among them: it could be an unblocked path where nothing answers.
 var blockedExits = []int{6, 7, 56}
+
+// deniedCodes are the codes in the JSON body of the 403 that msb itself answers a denied HTTP request with.
+var deniedCodes = []string{"network_policy_denied", "secret_policy_denied"}
 
 // repoName keeps a guest repo's name to one path element that can't be read as an option.
 var repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -158,30 +162,54 @@ func CheckSecretsAbsent(environs []byte, secrets []Secret, value func(string) st
 	return errors.Join(errs...)
 }
 
-// ProbeArgs are the arguments of a curl that prints the HTTP status of url, 000 if nothing answered. extra goes before url.
+// ProbeArgs are the arguments of a curl that prints url's body, then its HTTP status on the last line (000: no answer); extra precedes url.
 func ProbeArgs(url string, extra ...string) []string {
-	args := []string{"-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "10"}
+	args := []string{"-sS", "-w", "\n%{http_code}", "--max-time", "10"}
 
 	return append(append(args, extra...), url)
 }
 
-// CheckAnswered checks the output of a curl with ProbeArgs that exited 0: the host sent an HTTP status.
-func CheckAnswered(status string) error {
+// CheckAnswered checks the output of a curl with ProbeArgs that exited 0: the host sent an HTTP status, and msb didn't deny it.
+func CheckAnswered(out string) error {
+	body, status := splitProbe(out)
 	if status == "" || status == noAnswer {
 		return fmt.Errorf("no HTTP answer: %q", status)
+	}
+
+	if denied(body, status) {
+		return errors.New("msb denied the request")
 	}
 
 	return nil
 }
 
-// CheckBlocked checks a curl with ProbeArgs that should be denied: it exited with a network failure and no HTTP answer.
-// Any other failure, such as a missing curl or a bad certificate, doesn't prove the network refused it.
-func CheckBlocked(exit int, status string) error {
-	if !slices.Contains(blockedExits, exit) || status != noAnswer {
+// CheckBlocked checks a curl with ProbeArgs that should be denied: it failed on the network with no HTTP answer, or msb answered it
+// with its denial. Any other failure, such as a missing curl or a bad certificate, doesn't prove the network refused it.
+func CheckBlocked(exit int, out string) error {
+	body, status := splitProbe(out)
+
+	refused := slices.Contains(blockedExits, exit) && status == noAnswer
+	if !refused && (exit != 0 || !denied(body, status)) {
 		return fmt.Errorf("curl exited %d with status %q", exit, status)
 	}
 
 	return nil
+}
+
+// splitProbe splits the output of a curl with ProbeArgs into the body and the status on its last line.
+func splitProbe(out string) (body, status string) {
+	i := strings.LastIndexByte(out, '\n')
+
+	return out[:max(i, 0)], out[i+1:]
+}
+
+// denied reports whether a response is msb's denial: a 403 whose JSON body has one of its denial codes.
+func denied(body, status string) bool {
+	var answer struct {
+		Code string `json:"code"`
+	}
+
+	return status == "403" && json.Unmarshal([]byte(body), &answer) == nil && slices.Contains(deniedCodes, answer.Code)
 }
 
 // CheckUnresolved checks a getent hosts that should find nothing: exit 2 is getent's "not found".

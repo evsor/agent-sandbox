@@ -6,7 +6,8 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
-	github.com/superradcompany/microsandbox/sdk/go v0.7.8
+	github.com/superradcompany/microsandbox/sdk/go/core v0.8.3
+	github.com/superradcompany/microsandbox/sdk/go/local v0.8.3
 )
 
 require (

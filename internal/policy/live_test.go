@@ -42,7 +42,7 @@ func TestFromConfigJSON(t *testing.T) {
 	t.Run("parses the stored config", func(t *testing.T) {
 		t.Parallel()
 
-		assert.Equal(t, "test-sbx-msb:8294c46", spec.Image)
+		assert.Equal(t, "test-sbx-msb:babf15543663", spec.Image)
 		assert.Equal(t, "node", spec.User)
 		assert.Equal(t, "restricted", spec.Security)
 		assert.Equal(t, Mount{Type: namedMount, Name: "test-sbx-state", Target: "/home/node/claude-state", Kind: diskKind, Nosuid: true, Nodev: true}, spec.Mounts[1])
@@ -120,30 +120,30 @@ func TestFromConfigJSON(t *testing.T) {
 	t.Run("a field of the wrong type is an error", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := FromConfigJSON([]byte(`{"network": {"strict": "yes"}}`), disk)
+		_, err := FromConfigJSON([]byte(`{"spec": {"network": {"strict": "yes"}}}`), disk)
 		require.ErrorContains(t, err, "reading the live config")
 	})
 
 	t.Run("a secret host of another shape is an error", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := FromConfigJSON([]byte(`{"network": {"secrets": {"secrets": [{
+		_, err := FromConfigJSON([]byte(`{"spec": {"network": {"secrets": {"secrets": [{
 			"env_var": "GITHUB_PAT", "allowed_hosts": [{"exact": "github.com"}, {"regex": ".*"}]
-		}]}}}`), disk)
+		}]}}}}`), disk)
 		require.ErrorContains(t, err, "secret GITHUB_PAT: an entry of allowed_hosts of an unknown shape")
 	})
 
 	t.Run("a secret host stored as a bare string is an error", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := FromConfigJSON([]byte(`{"network": {"secrets": {"secrets": [{"env_var": "GITHUB_PAT", "allowed_hosts": ["any"]}]}}}`), disk)
+		_, err := FromConfigJSON([]byte(`{"spec": {"network": {"secrets": {"secrets": [{"env_var": "GITHUB_PAT", "allowed_hosts": ["any"]}]}}}}`), disk)
 		require.ErrorContains(t, err, "reading the live config")
 	})
 
 	t.Run("scans keys too", func(t *testing.T) {
 		t.Parallel()
 
-		labeled, err := FromConfigJSON([]byte(`{"labels": {"${HOME}": "x"}}`), disk)
+		labeled, err := FromConfigJSON([]byte(`{"spec": {"labels": {"${HOME}": "x"}}}`), disk)
 		require.NoError(t, err)
 
 		require.ErrorContains(t, Check(labeled), `"${"`)
@@ -225,6 +225,13 @@ func TestLiveDestination(t *testing.T) {
 func TestFromConfigJSONPassthroughShape(t *testing.T) {
 	t.Parallel()
 
-	_, err := FromConfigJSON([]byte(`{"network": {"secrets": {"secrets": [{"env_var": "GITHUB_PAT", "passthrough_hosts": [{}]}]}}}`), nil)
+	_, err := FromConfigJSON([]byte(`{"spec": {"network": {"secrets": {"secrets": [{"env_var": "GITHUB_PAT", "passthrough_hosts": [{}]}]}}}}`), nil)
 	require.ErrorContains(t, err, "secret GITHUB_PAT: an entry of passthrough_hosts of an unknown shape")
+}
+
+func TestFromConfigJSONUnavailable(t *testing.T) {
+	t.Parallel()
+
+	_, err := FromConfigJSON([]byte(`{"spec": {}, "unavailable": ["network.ports"]}`), nil)
+	require.ErrorContains(t, err, "the live config lacks [network.ports]")
 }

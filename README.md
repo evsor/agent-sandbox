@@ -22,7 +22,10 @@ It creates and manages a long-lived local development environment for AI agents,
 
 ## Prerequisites
 
-- msb, docker, git, ssh
+- msb 0.8.3 (`sbx` refuses any other version), docker, git, ssh
+- Linux on x86_64
+
+On its first run, `sbx` downloads msb's native library for its Go SDK (about 43 MB) into `~/.cache/microsandbox/ffi/` and checks it against the sha256 pinned in `sbx`. Later runs load it from there.
 
 ## Installation
 

@@ -15,5 +15,6 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # The SDK must match the installed msb version, so it moves only with msb, by hand.
-      - dependency-name: github.com/superradcompany/microsandbox/sdk/go
+      # The SDK must match the installed msb version, so it moves only with msb, by hand, with the native library pinned in cmd/sbx/root.go.
+      - dependency-name: github.com/superradcompany/microsandbox/sdk/go/core
+      - dependency-name: github.com/superradcompany/microsandbox/sdk/go/local
